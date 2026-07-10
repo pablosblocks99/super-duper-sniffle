@@ -1,0 +1,132 @@
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import { StoredWallet, WalletState, getWalletState, saveWalletState } from '@/lib/walletEngine';
+import { NetworkConfig, DEFAULT_NETWORKS } from '@/lib/networks';
+
+interface WalletContextType {
+  // Wallet state
+  wallets: StoredWallet[];
+  activeWallet: StoredWallet | null;
+  isLocked: boolean;
+  sessionPassword: string | null;
+
+  // Network state
+  selectedNetwork: NetworkConfig;
+  setSelectedNetwork: (network: NetworkConfig) => void;
+
+  // Wallet operations
+  setActiveWallet: (walletId: string) => void;
+  removeWallet: (walletId: string) => void;
+  lock: () => void;
+  unlock: (password: string) => boolean;
+
+  // Session management
+  setSessionPassword: (password: string | null) => void;
+}
+
+const WalletContext = createContext<WalletContextType | undefined>(undefined);
+
+export function WalletProvider({ children }: { children: React.ReactNode }) {
+  const [wallets, setWallets] = useState<StoredWallet[]>([]);
+  const [activeWalletId, setActiveWalletId] = useState<string | null>(null);
+  const [isLocked, setIsLocked] = useState(true);
+  const [sessionPassword, setSessionPassword] = useState<string | null>(null);
+  const [selectedNetwork, setSelectedNetwork] = useState<NetworkConfig>(DEFAULT_NETWORKS[0]);
+
+  // Load wallets on mount
+  useEffect(() => {
+    const stored = localStorage.getItem('walletState');
+    if (stored) {
+      try {
+        // Try to parse as unencrypted (for initial setup)
+        const state = JSON.parse(stored);
+        setWallets(state.wallets || []);
+        setActiveWalletId(state.activeWalletId);
+      } catch {
+        // If parsing fails, wallet is encrypted - user needs to unlock
+        setIsLocked(true);
+      }
+    }
+  }, []);
+
+  const handleSetActiveWallet = useCallback((walletId: string) => {
+    setActiveWalletId(walletId);
+    if (sessionPassword) {
+      const state = getWalletState(sessionPassword);
+      if (state) {
+        state.activeWalletId = walletId;
+        saveWalletState(state, sessionPassword);
+      }
+    }
+  }, [sessionPassword]);
+
+  const handleRemoveWallet = useCallback((walletId: string) => {
+    setWallets(prev => prev.filter(w => w.id !== walletId));
+    if (activeWalletId === walletId) {
+      const remaining = wallets.filter(w => w.id !== walletId);
+      setActiveWalletId(remaining.length > 0 ? remaining[0].id : null);
+    }
+
+    if (sessionPassword) {
+      const state = getWalletState(sessionPassword);
+      if (state) {
+        state.wallets = state.wallets.filter(w => w.id !== walletId);
+        if (state.activeWalletId === walletId) {
+          state.activeWalletId = state.wallets.length > 0 ? state.wallets[0].id : null;
+        }
+        saveWalletState(state, sessionPassword);
+      }
+    }
+  }, [activeWalletId, wallets, sessionPassword]);
+
+  const handleLock = useCallback(() => {
+    setIsLocked(true);
+    setSessionPassword(null);
+  }, []);
+
+  const handleUnlock = useCallback((password: string): boolean => {
+    try {
+      const state = getWalletState(password);
+      if (state) {
+        setWallets(state.wallets);
+        setActiveWalletId(state.activeWalletId);
+        setSessionPassword(password);
+        setIsLocked(false);
+        return true;
+      }
+      return false;
+    } catch (error) {
+      console.error('Failed to unlock wallet:', error);
+      return false;
+    }
+  }, []);
+
+  const activeWallet = wallets.find(w => w.id === activeWalletId) || null;
+
+  const value: WalletContextType = {
+    wallets,
+    activeWallet,
+    isLocked,
+    sessionPassword,
+    selectedNetwork,
+    setSelectedNetwork,
+    setActiveWallet: handleSetActiveWallet,
+    removeWallet: handleRemoveWallet,
+    lock: handleLock,
+    unlock: handleUnlock,
+    setSessionPassword,
+  };
+
+  return (
+    <WalletContext.Provider value={value}>
+      {children}
+    </WalletContext.Provider>
+  );
+}
+
+export function useWallet(): WalletContextType {
+  const context = useContext(WalletContext);
+  if (!context) {
+    throw new Error('useWallet must be used within WalletProvider');
+  }
+  return context;
+}

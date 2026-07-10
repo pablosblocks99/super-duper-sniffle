@@ -1,0 +1,300 @@
+import React, { useState } from 'react';
+import { QuantumDashboard } from '@/components/QuantumDashboard';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { trpc } from '@/lib/trpc';
+import { Loader2, Plus, Copy, Eye, EyeOff } from 'lucide-react';
+import { toast } from 'sonner';
+
+export default function WalletManager() {
+  const [wallets, setWallets] = useState<any[]>([]);
+  const [selectedWallet, setSelectedWallet] = useState<any>(null);
+  const [showPrivateKey, setShowPrivateKey] = useState(false);
+  const [toAddress, setToAddress] = useState('');
+  const [amount, setAmount] = useState('');
+
+  const walletsQuery = trpc.wallet.getWallets.useQuery();
+  const generateMutation = trpc.wallet.generateWallet.useMutation();
+  const updateBalanceMutation = trpc.wallet.updateBalance.useMutation();
+  const createTxMutation = trpc.blockchain.createTransaction.useMutation();
+
+  React.useEffect(() => {
+    if (walletsQuery.data) {
+      setWallets(walletsQuery.data);
+      if (walletsQuery.data.length > 0 && !selectedWallet) {
+        setSelectedWallet(walletsQuery.data[0]);
+      }
+    }
+  }, [walletsQuery.data]);
+
+  const handleGenerateWallet = async () => {
+    try {
+      await generateMutation.mutateAsync();
+      toast.success('Wallet generated successfully');
+      walletsQuery.refetch();
+    } catch (error) {
+      toast.error('Failed to generate wallet');
+    }
+  };
+
+  const handleCopyAddress = (address: string) => {
+    navigator.clipboard.writeText(address);
+    toast.success('Address copied');
+  };
+
+  const handleCreateTransaction = async () => {
+    if (!selectedWallet || !toAddress || !amount) {
+      toast.error('Please fill all fields');
+      return;
+    }
+
+    try {
+      await createTxMutation.mutateAsync({
+        fromAddress: selectedWallet.address,
+        toAddress,
+        amount,
+      });
+      toast.success('Transaction created');
+      setToAddress('');
+      setAmount('');
+    } catch (error) {
+      toast.error('Failed to create transaction');
+    }
+  };
+
+  const handleAddFunds = async () => {
+    if (!selectedWallet) return;
+
+    try {
+      const newBalance = (parseFloat(selectedWallet.balance) + 100).toFixed(8);
+      await updateBalanceMutation.mutateAsync({
+        address: selectedWallet.address,
+        balance: newBalance,
+      });
+      toast.success('Funds added');
+      walletsQuery.refetch();
+    } catch (error) {
+      toast.error('Failed to add funds');
+    }
+  };
+
+  return (
+    <QuantumDashboard>
+      <div className="space-y-6">
+        {/* Header */}
+        <div>
+          <h1 className="text-3xl font-bold gradient-text font-mono mb-2">
+            Wallet Manager
+          </h1>
+          <p className="text-foreground/60">
+            Generate quantum-safe wallets, manage balances, and sign transactions
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Wallet List */}
+          <Card className="glow-card">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-bold text-accent font-mono">Wallets</h2>
+              <Button
+                onClick={handleGenerateWallet}
+                disabled={generateMutation.isPending}
+                size="sm"
+                className="bg-accent hover:bg-accent/80 text-background"
+              >
+                {generateMutation.isPending ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Plus className="w-4 h-4" />
+                )}
+              </Button>
+            </div>
+
+            {wallets.length === 0 ? (
+              <p className="text-foreground/40 text-center py-8">No wallets yet</p>
+            ) : (
+              <div className="space-y-2">
+                {wallets.map((wallet) => (
+                  <button
+                    key={wallet.id}
+                    onClick={() => setSelectedWallet(wallet)}
+                    className={`w-full text-left p-3 rounded-lg border transition-all ${
+                      selectedWallet?.id === wallet.id
+                        ? 'bg-accent/10 border-accent'
+                        : 'bg-input border-accent/20 hover:border-accent/40'
+                    }`}
+                  >
+                    <p className="font-mono text-xs text-accent">
+                      {wallet.address.substring(0, 12)}...
+                    </p>
+                    <p className="text-sm font-semibold text-foreground mt-1">
+                      {wallet.balance} units
+                    </p>
+                  </button>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          {/* Wallet Details */}
+          <Card className="glow-card-secondary lg:col-span-2">
+            <h2 className="text-lg font-bold text-secondary mb-4 font-mono">
+              {selectedWallet ? 'Wallet Details' : 'Select a Wallet'}
+            </h2>
+
+            {selectedWallet ? (
+              <div className="space-y-4">
+                {/* Address */}
+                <div>
+                  <p className="text-xs text-foreground/60 font-mono mb-2">Address</p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={selectedWallet.address}
+                      readOnly
+                      className="flex-1 bg-input border border-accent/20 rounded-lg px-3 py-2 text-xs font-mono text-foreground"
+                    />
+                    <button
+                      onClick={() => handleCopyAddress(selectedWallet.address)}
+                      className="p-2 hover:bg-accent/10 rounded-lg transition-colors"
+                    >
+                      <Copy className="w-4 h-4 text-accent" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Balance */}
+                <div className="p-3 bg-input border border-accent/20 rounded-lg">
+                  <p className="text-xs text-foreground/60 font-mono mb-1">Balance</p>
+                  <p className="text-2xl font-bold text-accent font-mono">
+                    {selectedWallet.balance}
+                  </p>
+                </div>
+
+                {/* Public Key */}
+                <div>
+                  <p className="text-xs text-foreground/60 font-mono mb-2">Public Key</p>
+                  <div className="p-3 bg-input border border-accent/20 rounded-lg">
+                    <p className="text-xs font-mono text-foreground/60 break-all">
+                      {selectedWallet.publicKey.substring(0, 100)}...
+                    </p>
+                  </div>
+                </div>
+
+                {/* Private Key */}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <p className="text-xs text-foreground/60 font-mono">Private Key</p>
+                    <button
+                      onClick={() => setShowPrivateKey(!showPrivateKey)}
+                      className="p-1 hover:bg-accent/10 rounded transition-colors"
+                    >
+                      {showPrivateKey ? (
+                        <EyeOff className="w-4 h-4 text-accent" />
+                      ) : (
+                        <Eye className="w-4 h-4 text-accent" />
+                      )}
+                    </button>
+                  </div>
+                  <div className="p-3 bg-input border border-destructive/20 rounded-lg">
+                    <p className="text-xs font-mono text-foreground/60 break-all">
+                      {showPrivateKey
+                        ? selectedWallet.privateKey.substring(0, 100) + '...'
+                        : '••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Quantum Safe Badge */}
+                <div className="p-3 bg-input border border-accent/20 rounded-lg">
+                  <p className="text-xs text-foreground/60 font-mono mb-1">Quantum Safe</p>
+                  <p className="text-sm font-semibold text-accent">
+                    {selectedWallet.isQuantumSafe ? '✓ Yes' : '✗ No'}
+                  </p>
+                </div>
+
+                {/* Add Funds Button */}
+                <Button
+                  onClick={handleAddFunds}
+                  disabled={updateBalanceMutation.isPending}
+                  className="w-full bg-secondary hover:bg-secondary/80 text-background"
+                >
+                  {updateBalanceMutation.isPending ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      Adding...
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-4 h-4 mr-2" />
+                      Add 100 Units
+                    </>
+                  )}
+                </Button>
+              </div>
+            ) : (
+              <p className="text-foreground/40 text-center py-8">Generate a wallet to get started</p>
+            )}
+          </Card>
+        </div>
+
+        {/* Transaction Form */}
+        {selectedWallet && (
+          <Card className="glow-card">
+            <h2 className="text-lg font-bold text-accent mb-4 font-mono">Create Transaction</h2>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className="text-sm text-foreground/60 block mb-2">From</label>
+                <input
+                  type="text"
+                  value={selectedWallet.address}
+                  readOnly
+                  className="w-full bg-input border border-accent/20 rounded-lg px-3 py-2 text-xs font-mono text-foreground"
+                />
+              </div>
+
+              <div>
+                <label className="text-sm text-foreground/60 block mb-2">To Address</label>
+                <Input
+                  type="text"
+                  placeholder="0x..."
+                  value={toAddress}
+                  onChange={(e) => setToAddress(e.target.value)}
+                  className="bg-input border-accent/20"
+                />
+              </div>
+
+              <div>
+                <label className="text-sm text-foreground/60 block mb-2">Amount</label>
+                <Input
+                  type="number"
+                  placeholder="0.00000000"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  className="bg-input border-accent/20"
+                />
+              </div>
+            </div>
+
+            <Button
+              onClick={handleCreateTransaction}
+              disabled={createTxMutation.isPending || !toAddress || !amount}
+              className="w-full mt-4 bg-accent hover:bg-accent/80 text-background"
+            >
+              {createTxMutation.isPending ? (
+                <>
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  Creating...
+                </>
+              ) : (
+                'Create Transaction'
+              )}
+            </Button>
+          </Card>
+        )}
+      </div>
+    </QuantumDashboard>
+  );
+}
